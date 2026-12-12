@@ -1,0 +1,396 @@
+{
+  "name": "Gym | Member Win-back",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "da51f587-7e0f-47c7-ba4b-9e0ac029f5d7",
+      "name": "Every Day 10am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "bd913fc3-4ea8-475e-9cc7-504efd3a4ba2",
+      "name": "Run Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "da25e02a-e0c1-4db3-80ed-331b540f5c09",
+              "name": "gym_name",
+              "value": "Northside Strength",
+              "type": "string"
+            },
+            {
+              "id": "b5321564-d2b5-463a-9104-0ca4023b7cbb",
+              "name": "coach_name",
+              "value": "Sam",
+              "type": "string"
+            },
+            {
+              "id": "7461d603-89cc-4361-acf4-4440e8d9804c",
+              "name": "offer",
+              "value": "a free 30-minute session with a coach to plan the next 4 weeks",
+              "type": "string"
+            },
+            {
+              "id": "6541e82e-a6bc-4ad5-a744-73681f689048",
+              "name": "booking_link",
+              "value": "https://cal.com/your-gym/comeback",
+              "type": "string"
+            },
+            {
+              "id": "395ad7ab-85f2-45a5-8037-32980afe602e",
+              "name": "days_away",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "2143457c-0eb3-48f7-9c8a-bdf20d3ce34b",
+              "name": "cooldown_days",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "6cf06425-7909-4539-aca3-6cbfa27f26df",
+              "name": "daily_cap",
+              "value": 25,
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "1e7dc95b-7523-435c-a1b4-45f2d536e222",
+      "name": "Gym Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Gym Members"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Members"
+        }
+      },
+      "id": "45f98630-b6bc-46d2-8b92-a95d36a105e6",
+      "name": "Read Members Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Pick members who stopped coming and have not had a win-back note recently.\nconst s = $('Gym Settings').first().json;\nconst day = 86400000;\nconst now = Date.now();\nconst daysSince = (d) => (d ? Math.floor((now - new Date(d).getTime()) / day) : null);\nconst out = [];\nfor (const item of $input.all()) {\n  const m = item.json;\n  if (String(m.status || 'active').toLowerCase() !== 'active') continue;\n  if (!m.email || !m.last_visit) continue;\n  const away = daysSince(m.last_visit);\n  if (away === null || away < Number(s.days_away)) continue;\n  const lastNote = daysSince(m.winback_sent_at);\n  if (lastNote !== null && lastNote < Number(s.cooldown_days)) continue;\n  out.push({ member_id: String(m.member_id), first_name: m.first_name || 'there', email: m.email,\n    plan: m.plan || '', days_away: away, usual_class: m.usual_class || '' });\n}\nout.sort((a, b) => a.days_away - b.days_away); // newest drop-offs first: easiest to win back\nreturn out.slice(0, Number(s.daily_cap)).map((json) => ({ json }));\n"
+      },
+      "id": "1c5642ad-0a1c-4dc1-9e95-bbb8123d8f54",
+      "name": "Pick Members Who Stopped Coming",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "hasOutputParser": true,
+        "text": "=Gym: {{ $('Gym Settings').first().json.gym_name }}. Coach signing: {{ $('Gym Settings').first().json.coach_name }}\nMember: {{ $json.first_name }}, plan {{ $json.plan || 'not given' }}, usual class {{ $json.usual_class || 'not given' }}\nDays since last visit: {{ $json.days_away }}\nOffer: {{ $('Gym Settings').first().json.offer }}\nBooking link: {{ $('Gym Settings').first().json.booking_link }}",
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You write a short check-in from a gym coach to a member who has not come in for a while. Plain text, under 70 words, first name only, sounds like a real coach texting, not marketing. No guilt, no \"we miss you\", no discounts unless the offer says so. Mention their usual class if given. Make the offer once and end with the booking link. No em dashes, no exclamation marks. Sign with the coach name and gym. Subject: 3 to 5 lowercase words, like a person would write."
+            }
+          ]
+        },
+        "batching": {
+          "batchSize": 5,
+          "delayBetweenBatches": 0
+        }
+      },
+      "id": "cc48786b-f8a5-40e3-8bf3-9f1ec62a074c",
+      "name": "Write a Personal Note",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        960,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "responsesApiEnabled": false,
+        "options": {
+          "temperature": 0.6
+        }
+      },
+      "id": "cc693c40-8606-40d0-be04-ff10394a1a63",
+      "name": "LLM",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        940,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"subject\",\"body\"]}"
+      },
+      "id": "17c8915f-56e7-455a-ad57-f6065a93ca36",
+      "name": "Note JSON",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1100,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Pick Members Who Stopped Coming').item.json.email }}",
+        "subject": "={{ $json.output.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.output.body }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "={{ $('Gym Settings').first().json.coach_name }} at {{ $('Gym Settings').first().json.gym_name }}"
+        }
+      },
+      "id": "cbb1d93a-f965-449a-924b-ad8c56195ad1",
+      "name": "Send the Note",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Gym Members"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Members"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "member_id"
+          ],
+          "value": {
+            "member_id": "={{ $('Pick Members Who Stopped Coming').item.json.member_id }}",
+            "winback_sent_at": "={{ $now.toFormat('yyyy-MM-dd') }}"
+          },
+          "schema": [
+            {
+              "id": "member_id",
+              "displayName": "member_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "winback_sent_at",
+              "displayName": "winback_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        }
+      },
+      "id": "9e7e4d17-9aa2-480d-bf33-3aaf1c185fd2",
+      "name": "Mark Note Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Gym Member Win-back\nEvery morning: reads the members sheet, finds active members who have not checked in for 14+ days and have not had a note in 30 days, and sends each a short personal check-in from their coach with one offer. Then stamps `winback_sent_at` so nobody gets two.\n\n**Sheet columns:** member_id, first_name, email, plan, last_visit (YYYY-MM-DD), status, usual_class, winback_sent_at. Export from your gym software or let the front desk keep it.\n\n**Set up:** edit Gym Settings, pick your sheet in both Sheets nodes, connect Gmail and an OpenAI key.",
+        "color": 3,
+        "width": 560,
+        "height": 330
+      },
+      "id": "7274c6c6-485e-454a-a7be-6b2fabf1d4d2",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        300,
+        -400
+      ]
+    }
+  ],
+  "connections": {
+    "Every Day 10am": {
+      "main": [
+        [
+          {
+            "node": "Gym Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Now": {
+      "main": [
+        [
+          {
+            "node": "Gym Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gym Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Members Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Members Sheet": {
+      "main": [
+        [
+          {
+            "node": "Pick Members Who Stopped Coming",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Members Who Stopped Coming": {
+      "main": [
+        [
+          {
+            "node": "Write a Personal Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write a Personal Note": {
+      "main": [
+        [
+          {
+            "node": "Send the Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the Note": {
+      "main": [
+        [
+          {
+            "node": "Mark Note Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write a Personal Note",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note JSON": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Write a Personal Note",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
